@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""docs-check [files.md ...]: the mechanical rules of the documentation standard.
+
+Every relative link resolves to a file, and no placeholder (TODO, TBD, FIXME, <NAME>) is left
+outside code. With no files, checks every tracked .md file. Prints path:line: rule lines and
+exits 2 when anything is found. Self-contained, so a repo can carry a copy as scripts/docs-check.
+"""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+PLACEHOLDER = re.compile(r"\b(TODO|TBD|FIXME)\b|<[A-Z][A-Z ]+>")
+EXTERNAL = re.compile(r"^(?:[a-z][a-z0-9+.-]*:|#|//)", re.I)
+
+
+def check(path):
+    found, fenced = [], False
+    try:
+        lines = Path(path).read_text(encoding="utf-8").split("\n")
+    except OSError as e:
+        return [f"{path}: cannot read ({e})"]
+    for n, line in enumerate(lines, 1):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        prose = re.sub(r"`[^`]*`", "", line)
+        m = PLACEHOLDER.search(prose)
+        if m:
+            found.append(f"{path}:{n}: placeholder left ({m.group(0)})")
+        for link in LINK.finditer(prose):
+            target = link.group(1).split("#", 1)[0]
+            if not target or EXTERNAL.match(link.group(1)):
+                continue
+            if not (Path(path).parent / target).exists():
+                found.append(f"{path}:{n}: link does not resolve ({link.group(1)})")
+    return found
+
+
+def main(argv):
+    files = argv[1:]
+    if not files:
+        r = subprocess.run(["git", "ls-files", "*.md"], capture_output=True, text=True)
+        files = [f for f in r.stdout.split("\n") if f]
+    found = [f for path in files for f in check(path)]
+    for f in found:
+        print(f)
+    print(f"docs-check: {len(found)} finding(s) in {len(files)} file(s)", file=sys.stderr)
+    return 2 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
