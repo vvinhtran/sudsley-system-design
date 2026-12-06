@@ -1,5 +1,0 @@
-{
-  "scripts": {
-    "setup": "make hooks && make setup"
-  }
-}
